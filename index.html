@@ -3,11 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>工作表1</title>
-  <!-- Tabulator 類 Excel 篩選表格套件 -->
+  <title>補習班車輛標章列管系統</title>
   <link href="https://unpkg.com/tabulator-tables@6.2.5/dist/css/tabulator_simple.min.css" rel="stylesheet">
   <script src="https://unpkg.com/tabulator-tables@6.2.5/dist/js/tabulator.min.js"></script>
-  <!-- PapaParse CSV 解析套件 -->
   <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
   <style>
     body { font-family: "Microsoft JhengHei", sans-serif; margin: 0; background: #f5f7fa; color: #222; }
@@ -16,7 +14,7 @@
     .tabs { display: flex; gap: 8px; padding: 16px 24px 0; border-bottom: 1px solid #d1d5db; background: #fff; }
     .tab-btn { padding: 10px 20px; border: 1px solid transparent; border-bottom: none; background: #e5e7eb; cursor: pointer; border-radius: 6px 6px 0 0; font-size: 15px; font-weight: bold; }
     .tab-btn.active { background: #1e3a8a; color: #fff; }
-    .container { padding: 24px; max-width: 1360px; margin: auto; }
+    .container { padding: 24px; max-width: 1500px; margin: auto; }
     .card { background: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
     .hidden { display: none; }
     .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 16px; }
@@ -31,7 +29,7 @@
 <body>
 
 <header>
-  <h1>補習班車輛列管平台</h1>
+  <h1>補習班車輛標章列管平台</h1>
   <span class="badge">總表僅供檢視｜新增採批次追加制</span>
 </header>
 
@@ -45,11 +43,11 @@
   <div id="importView" class="card">
     <div class="row">
       <button class="secondary" onclick="downloadTemplate()">下載標準 CSV 範本</button>
-      <span style="color:#555; font-size:14px;">（每台車一列，請保持標題列名稱不變）</span>
+      <span style="color:#555; font-size:14px;">（每台車一列，請保持標題列名稱不變；匯入時間由系統自動產生）</span>
     </div>
 
     <div class="row">
-      <label>匯入通行碼：<input type="password" id="passcodeInput" placeholder="請輸入單位通行碼" /></label>
+      <label>匯入通行碼：<input type="password" id="passcodeInput" placeholder="請輸入匯入通行碼" /></label>
       <label>選擇 CSV 檔：<input type="file" id="csvFileInput" accept=".csv" /></label>
       <button class="primary" id="submitBtn" onclick="submitData()" disabled>確認送出匯入</button>
     </div>
@@ -75,9 +73,23 @@
   // ★★★ 請將下方網址換成你的 Google Apps Script 網頁應用程式 (/exec) 網址 ★★★
   const API_URL = 'https://script.google.com/macros/s/AKfycbw2SnAklMoQ2PK7CTscuqGXncsEevqL9sXRphMEhtOfcK_psh0_tKKjPXSE7J4mPid0WQ/exec';
 
-  const REQUIRED_HEADERS = ['補習班班名', '地址', '租賃公司', '租賃起始日', '租賃到期日', '車號'];
+  const CSV_HEADERS = [
+    '標章流水號',
+    '證號',
+    '班名',
+    '地址',
+    '租賃開始日',
+    '租賃結束日',
+    '核准車號',
+    '有效天數',
+    '標章狀態',
+    '最大出車量',
+    '標章核發年度'
+  ];
+
+  const ALL_HEADERS = ['匯入時間', ...CSV_HEADERS];
+
   let parsedRows = [];
-  let selectedFileName = '';
   let mainTableInstance = null;
 
   function switchTab(tab) {
@@ -88,23 +100,20 @@
     if (tab === 'table') loadAllData();
   }
 
-  // 下載含 UTF-8 BOM 的標準範本，避免 Excel 開啟亂碼
   function downloadTemplate() {
     const bom = '\uFEFF';
-    const header = REQUIRED_HEADERS.join(',') + '\n';
-    const sample = '範例美語補習班,新北市新莊區中正路100號,和運租車,2026-01-01,2027-12-31,ABC-1234\n';
+    const header = CSV_HEADERS.join(',') + '\n';
+    const sample = 'SN-2026-0001,補字第115001號,範例美語補習班,新北市新莊區中正路100號,2026-01-01,2026-12-31,ABC-1234,365,有效,2,115\n';
     const blob = new Blob([bom + header + sample], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = '補習班車輛匯入範本.csv';
+    link.download = '補習班車輛標章匯入範本.csv';
     link.click();
   }
 
-  // 讀取並預覽 CSV
   document.getElementById('csvFileInput').addEventListener('change', function(e) {
     const file = e.target.files[0];
     if (!file) return;
-    selectedFileName = file.name;
     const statusEl = document.getElementById('statusMsg');
     statusEl.style.color = '#1e3a8a';
     statusEl.textContent = '正在解析檔案...';
@@ -114,7 +123,7 @@
       skipEmptyLines: true,
       complete: function(results) {
         const headers = results.meta.fields || [];
-        const missing = REQUIRED_HEADERS.filter(h => !headers.includes(h));
+        const missing = CSV_HEADERS.filter(h => !headers.includes(h));
         if (missing.length > 0) {
           statusEl.style.color = '#dc2626';
           statusEl.textContent = '欄位缺漏，請使用標準範本。缺少欄位：' + missing.join('、');
@@ -122,22 +131,24 @@
           return;
         }
 
-        parsedRows = results.data.filter(r => r['車號'] && r['補習班班名']);
+        parsedRows = results.data.filter(r =>
+          String(r['核准車號'] || '').trim() !== '' || String(r['班名'] || '').trim() !== ''
+        );
+
         statusEl.style.color = '#15803d';
-        statusEl.textContent = `解析成功！共 ${parsedRows.length} 筆有效車輛資料，請確認下方預覽後按「確認送出匯入」。`;
+        statusEl.textContent = `解析成功！共 ${parsedRows.length} 筆有效資料，確認無誤後請按「確認送出匯入」。`;
         document.getElementById('submitBtn').disabled = parsedRows.length === 0;
 
         new Tabulator('#previewArea', {
           data: parsedRows,
-          layout: 'fitColumns',
+          layout: 'fitDataStretch',
           maxHeight: '320px',
-          columns: REQUIRED_HEADERS.map(h => ({ title: h, field: h }))
+          columns: CSV_HEADERS.map(h => ({ title: h, field: h }))
         });
       }
     });
   });
 
-  // 送出至 Google Sheets
   async function submitData() {
     const passcode = document.getElementById('passcodeInput').value.trim();
     const statusEl = document.getElementById('statusMsg');
@@ -157,7 +168,6 @@
         method: 'POST',
         body: JSON.stringify({
           passcode: passcode,
-          fileName: selectedFileName,
           rows: parsedRows
         })
       });
@@ -181,32 +191,26 @@
     }
   }
 
-  // 讀取總表並渲染可分欄位篩選大表格（唯讀）
   async function loadAllData() {
     document.getElementById('totalCount').textContent = '載入總表資料中...';
     try {
       const res = await fetch(API_URL);
       const result = await res.json();
       const rows = result.rows || [];
-      document.getElementById('totalCount').textContent = `目前總計：${rows.length} 筆車輛紀錄`;
+      document.getElementById('totalCount').textContent = `目前總計：${rows.length} 筆紀錄`;
 
       mainTableInstance = new Tabulator('#mainTable', {
         data: rows,
-        layout: 'fitColumns',
+        layout: 'fitDataStretch',
         pagination: 'local',
         paginationSize: 30,
         paginationSizeSelector: [30, 50, 100, true],
         movableColumns: true,
-        columns: [
-          { title: '匯入時間', field: '匯入時間', headerFilter: 'input', width: 165 },
-          { title: '補習班班名', field: '補習班班名', headerFilter: 'input' },
-          { title: '地址', field: '地址', headerFilter: 'input' },
-          { title: '租賃公司', field: '租賃公司', headerFilter: 'input' },
-          { title: '租賃起始日', field: '租賃起始日', headerFilter: 'input', width: 120 },
-          { title: '租賃到期日', field: '租賃到期日', headerFilter: 'input', width: 120 },
-          { title: '車號', field: '車號', headerFilter: 'input', width: 120 },
-          { title: '匯入檔名', field: '匯入檔名', headerFilter: 'input' }
-        ]
+        columns: ALL_HEADERS.map(h => ({
+          title: h,
+          field: h,
+          headerFilter: 'input'
+        }))
       });
     } catch (err) {
       document.getElementById('totalCount').textContent = '讀取總表失敗，請確認 API 部署設定。';
@@ -215,7 +219,7 @@
 
   function exportFilteredCsv() {
     if (mainTableInstance) {
-      mainTableInstance.download('csv', '補習班車輛列管篩選結果.csv', { bom: true });
+      mainTableInstance.download('csv', '補習班車輛標章篩選結果.csv', { bom: true });
     }
   }
 </script>
