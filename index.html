@@ -24,6 +24,8 @@
     input[type="password"], input[type="file"] { padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
     .badge { background: #fef3c7; color: #92400e; padding: 4px 10px; border-radius: 999px; font-size: 13px; }
     #statusMsg { margin-top: 12px; font-weight: bold; }
+    .status-valid { color: #15803d; font-weight: bold; }
+    .status-expired { color: #dc2626; font-weight: bold; }
   </style>
 </head>
 <body>
@@ -43,7 +45,7 @@
   <div id="importView" class="card">
     <div class="row">
       <button class="secondary" onclick="downloadTemplate()">下載標準 CSV 範本</button>
-      <span style="color:#555; font-size:14px;">（每台車一列，請保持標題列名稱不變；匯入時間由系統自動產生）</span>
+      <span style="color:#555; font-size:14px;">（每台車一列；「匯入時間」、「有效天數」與「標章狀態」由系統自動計算產生）</span>
     </div>
 
     <div class="row">
@@ -73,7 +75,22 @@
   // ★★★ 請將下方網址換成你的 Google Apps Script 網頁應用程式 (/exec) 網址 ★★★
   const API_URL = 'https://script.google.com/macros/s/AKfycbw2SnAklMoQ2PK7CTscuqGXncsEevqL9sXRphMEhtOfcK_psh0_tKKjPXSE7J4mPid0WQ/exec';
 
+  // CSV 需填寫的 9 個欄位（匯入時間、有效天數、標章狀態由系統自動計算）
   const CSV_HEADERS = [
+    '標章流水號',
+    '證號',
+    '班名',
+    '地址',
+    '租賃開始日',
+    '租賃結束日',
+    '核准車號',
+    '最大出車量',
+    '標章核發年度'
+  ];
+
+  // 總表完整顯示的 12 個欄位
+  const ALL_HEADERS = [
+    '匯入時間',
     '標章流水號',
     '證號',
     '班名',
@@ -87,10 +104,39 @@
     '標章核發年度'
   ];
 
-  const ALL_HEADERS = ['匯入時間', ...CSV_HEADERS];
-
   let parsedRows = [];
   let mainTableInstance = null;
+
+  function parseDateSafe(val) {
+    if (!val) return null;
+    const str = String(val).trim().replace(/\//g, '-');
+    const parts = str.split('-');
+    if (parts.length === 3) {
+      let year = Number(parts[0]);
+      const month = Number(parts[1]) - 1;
+      const day = Number(parts[2]);
+      if (year < 1911) year += 1911;
+      const d = new Date(year, month, day);
+      if (!isNaN(d.getTime())) return d;
+    }
+    const d2 = new Date(str);
+    if (!isNaN(d2.getTime())) {
+      return new Date(d2.getFullYear(), d2.getMonth(), d2.getDate());
+    }
+    return null;
+  }
+
+  function calcValidity(endDateVal) {
+    const endDate = parseDateSafe(endDateVal);
+    if (!endDate) return { days: '', status: '' };
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const diffDays = Math.round((endDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+    return {
+      days: diffDays,
+      status: diffDays <= 0 ? '失效' : '有效'
+    };
+  }
 
   function switchTab(tab) {
     document.getElementById('importView').classList.toggle('hidden', tab !== 'import');
@@ -103,7 +149,7 @@
   function downloadTemplate() {
     const bom = '\uFEFF';
     const header = CSV_HEADERS.join(',') + '\n';
-    const sample = 'SN-2026-0001,補字第115001號,範例美語補習班,新北市新莊區中正路100號,2026-01-01,2026-12-31,ABC-1234,365,有效,2,115\n';
+    const sample = 'SN-2026-0001,補字第115001號,範例美語補習班,新北市新莊區中正路100號,2026-01-01,2026-12-31,ABC-1234,2,115\n';
     const blob = new Blob([bom + header + sample], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
@@ -126,28 +172,55 @@
         const missing = CSV_HEADERS.filter(h => !headers.includes(h));
         if (missing.length > 0) {
           statusEl.style.color = '#dc2626';
-          statusEl.textContent = '欄位缺漏，請使用標準範本。缺少欄位：' + missing.join('、');
+          statusEl.textContent = '欄位缺漏，請使用最新標準範本。缺少欄位：' + missing.join('、');
           document.getElementById('submitBtn').disabled = true;
           return;
         }
 
-        parsedRows = results.data.filter(r =>
-          String(r['核准車號'] || '').trim() !== '' || String(r['班名'] || '').trim() !== ''
-        );
+        parsedRows = results.data
+          .filter(r => String(r['核准車號'] || '').trim() !== '' || String(r['班名'] || '').trim() !== '')
+          .map(r => {
+            const v = calcValidity(r['租賃結束日']);
+            return {
+              ...r,
+              '有效天數': v.days,
+              '標章狀態': v.status
+            };
+          });
 
         statusEl.style.color = '#15803d';
-        statusEl.textContent = `解析成功！共 ${parsedRows.length} 筆有效資料，確認無誤後請按「確認送出匯入」。`;
+        statusEl.textContent = `解析成功！共 ${parsedRows.length} 筆有效資料（已自動試算有效天數與標章狀態），確認無誤後請按「確認送出匯入」。`;
         document.getElementById('submitBtn').disabled = parsedRows.length === 0;
 
+        const previewHeaders = [...CSV_HEADERS.slice(0, 7), '有效天數', '標章狀態', ...CSV_HEADERS.slice(7)];
         new Tabulator('#previewArea', {
           data: parsedRows,
           layout: 'fitDataStretch',
           maxHeight: '320px',
-          columns: CSV_HEADERS.map(h => ({ title: h, field: h }))
+          columns: previewHeaders.map(h => buildColumnDef(h, false))
         });
       }
     });
   });
+
+  function buildColumnDef(headerName, withFilter) {
+    const col = {
+      title: headerName,
+      field: headerName
+    };
+    if (withFilter) {
+      col.headerFilter = 'input';
+    }
+    if (headerName === '標章狀態') {
+      col.formatter = function(cell) {
+        const val = cell.getValue();
+        if (val === '失效') return '<span class="status-expired">失效</span>';
+        if (val === '有效') return '<span class="status-valid">有效</span>';
+        return val;
+      };
+    }
+    return col;
+  }
 
   async function submitData() {
     const passcode = document.getElementById('passcodeInput').value.trim();
@@ -206,11 +279,7 @@
         paginationSize: 30,
         paginationSizeSelector: [30, 50, 100, true],
         movableColumns: true,
-        columns: ALL_HEADERS.map(h => ({
-          title: h,
-          field: h,
-          headerFilter: 'input'
-        }))
+        columns: ALL_HEADERS.map(h => buildColumnDef(h, true))
       });
     } catch (err) {
       document.getElementById('totalCount').textContent = '讀取總表失敗，請確認 API 部署設定。';
