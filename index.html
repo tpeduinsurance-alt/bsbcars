@@ -302,11 +302,54 @@
     }
   }
 
-  function exportFilteredCsv() {
-    if (mainTableInstance) {
-      mainTableInstance.download('csv', '補習班車輛標章篩選結果.csv', { bom: true });
-    }
+  function formatDateSlash(val) {
+    if (!val) return '';
+    const d = parseDateSafe(val);
+    if (!d) return String(val).trim();
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}/${mm}/${dd}`;
   }
-</script>
-</body>
-</html>
+
+  function escapeCsvCell(val) {
+    const str = String(val ?? '').replace(/"/g, '""');
+    return `"${str}"`;
+  }
+
+  function exportFilteredCsv() {
+    if (!mainTableInstance) return;
+
+    const visibleRows = mainTableInstance.getData('active');
+    const lines = [];
+    lines.push(ALL_HEADERS.map(escapeCsvCell).join(','));
+
+    visibleRows.forEach(row => {
+      const lineCells = ALL_HEADERS.map(h => {
+        let cellVal = row[h] ?? '';
+
+        if (h === '租賃開始日' || h === '租賃結束日') {
+          cellVal = formatDateSlash(cellVal);
+        } else if (h === '證號' && String(cellVal).trim() !== '') {
+          // 強制 Excel 以文字方式呈現證號
+          const cleanCert = String(cellVal).trim().replace(/"/g, '""');
+          return `"=""${cleanCert}"""`;
+        }
+
+        return escapeCsvCell(cellVal);
+      });
+
+      lines.push(lineCells.join(','));
+    });
+
+    const bom = '\uFEFF';
+    const blob = new Blob([bom + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = '補習班車輛標章篩選結果.csv';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
