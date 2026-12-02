@@ -44,14 +44,14 @@
   <!-- 分頁一：CSV 匯入 -->
   <div id="importView" class="card">
     <div class="row">
-      <button class="secondary" onclick="downloadTemplate()">下載標準 CSV 範本</button>
-      <span style="color:#555; font-size:14px;">（每台車一列；「匯入時間」、「有效天數」與「標章狀態」由系統自動計算產生）</span>
+      <button type="button" class="secondary" onclick="downloadTemplate()">下載標準 CSV 範本</button>
+      <span style="color:#555; font-size:14px;">（每台車一列；「匯入時間」、「行政區」、「有效天數」與「標章狀態」由系統自動產生）</span>
     </div>
 
     <div class="row">
       <label>匯入通行碼：<input type="password" id="passcodeInput" placeholder="請輸入匯入通行碼" /></label>
       <label>選擇 CSV 檔：<input type="file" id="csvFileInput" accept=".csv" /></label>
-      <button class="primary" id="submitBtn" onclick="submitData()" disabled>確認送出匯入</button>
+      <button type="button" class="primary" id="submitBtn" onclick="submitData()" disabled>確認送出匯入</button>
     </div>
 
     <div id="statusMsg"></div>
@@ -62,25 +62,24 @@
   <div id="tableView" class="card hidden">
     <div class="row" style="justify-content: space-between;">
       <div>
-        <button class="secondary" onclick="loadAllData()">重新整理最新資料</button>
+        <button type="button" class="secondary" onclick="loadAllData()">重新整理最新資料</button>
         <span id="totalCount" style="margin-left:12px; font-weight:bold; color:#1e3a8a;"></span>
       </div>
-      <button class="primary" onclick="exportFilteredCsv()">匯出目前篩選結果 (CSV)</button>
+      <button type="button" class="primary" onclick="exportFilteredCsv()">匯出目前篩選結果 (CSV)</button>
     </div>
     <div id="mainTable"></div>
   </div>
 </div>
 
 <script>
-  // ★★★ 請將下方網址換成你的 Google Apps Script 網頁應用程式 (/exec) 網址 ★★★
+  // 請將下方網址換成你的 Google Apps Script 網頁應用程式 (/exec) 網址
   const API_URL = 'https://script.google.com/macros/s/AKfycbw2SnAklMoQ2PK7CTscuqGXncsEevqL9sXRphMEhtOfcK_psh0_tKKjPXSE7J4mPid0WQ/exec';
 
-  // CSV 需填寫的 11 個欄位（匯入時間、有效天數、標章狀態由系統自動計算）
+  // CSV 需填寫的 10 個欄位
   const CSV_HEADERS = [
     '標章流水號',
     '核准文號',
     '證號',
-    '行政區',
     '班名',
     '地址',
     '租賃開始日',
@@ -96,6 +95,7 @@
     '標章流水號',
     '核准文號',
     '證號',
+    '行政區',
     '班名',
     '地址',
     '租賃開始日',
@@ -141,6 +141,11 @@
     };
   }
 
+  function extractDistrictFromAddress(addrVal) {
+    const addr = String(addrVal || '').trim();
+    return addr.length >= 4 ? addr.slice(3, 5) : '';
+  }
+
   function switchTab(tab) {
     document.getElementById('importView').classList.toggle('hidden', tab !== 'import');
     document.getElementById('tableView').classList.toggle('hidden', tab !== 'table');
@@ -148,7 +153,8 @@
     document.getElementById('tabTableBtn').classList.toggle('active', tab === 'table');
     if (tab === 'table') loadAllData();
   }
-function downloadTemplate() {
+
+  function downloadTemplate() {
     const bom = '\uFEFF';
     const header = CSV_HEADERS.join(',') + '\n';
     const sample = 'SN-2026-0001,北市教社字第115001號,補字第115001號,範例美語補習班,臺北市大安區信義路四段100號,2026-01-01,2026-12-31,和運租車,ABC-1234,2\n';
@@ -161,16 +167,6 @@ function downloadTemplate() {
     link.click();
     document.body.removeChild(link);
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-  function Template() {
-    const bom = '\uFEFF';
-    const header = CSV_HEADERS.join(',') + '\n';
-    const sample = 'SN-2026-0001,北市教社字第115001號,補字第115001號,範例美語補習班,臺北市大安區信義路四段100號,2026-01-01,2026-12-31,和運租車,ABC-1234,2\n';
-    const blob = new Blob([bom + header + sample], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link. = '補習班車輛標章匯入範本.csv';
-    link.click();
   }
 
   document.getElementById('csvFileInput').addEventListener('change', function(e) {
@@ -198,9 +194,10 @@ function downloadTemplate() {
           .map(r => {
             const v = calcValidity(r['租賃結束日']);
             const addr = String(r['地址'] || '').trim();
-            const district = String(r['行政區'] || '').trim() || (addr.length >= 4 ? addr.slice(3, 5) : '');
+            const district = String(r['行政區'] || '').trim() || extractDistrictFromAddress(addr);
             return {
               ...r,
+              '地址': addr,
               '行政區': district,
               '有效天數': v.days,
               '標章狀態': v.status
@@ -208,7 +205,7 @@ function downloadTemplate() {
           });
 
         statusEl.style.color = '#15803d';
-        statusEl.textContent = `解析成功！共 ${parsedRows.length} 筆有效資料（已自動試算有效天數與標章狀態），確認無誤後請按「確認送出匯入」。`;
+        statusEl.textContent = `解析成功！共 ${parsedRows.length} 筆有效資料（已自動擷取行政區並試算有效天數與標章狀態），確認無誤後請按「確認送出匯入」。`;
         document.getElementById('submitBtn').disabled = parsedRows.length === 0;
 
         const previewHeaders = [...CSV_HEADERS.slice(0, 3), '行政區', ...CSV_HEADERS.slice(3), '有效天數', '標章狀態'];
