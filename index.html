@@ -96,7 +96,6 @@
     '標章流水號',
     '核准文號',
     '證號',
-    '行政區',
     '班名',
     '地址',
     '租賃開始日',
@@ -185,8 +184,11 @@
           .filter(r => String(r['核准車號'] || '').trim() !== '' || String(r['班名'] || '').trim() !== '')
           .map(r => {
             const v = calcValidity(r['租賃結束日']);
+            const addr = String(r['地址'] || '').trim();
+            const district = String(r['行政區'] || '').trim() || (addr.length >= 4 ? addr.slice(3, 5) : '');
             return {
               ...r,
+              '行政區': district,
               '有效天數': v.days,
               '標章狀態': v.status
             };
@@ -196,7 +198,7 @@
         statusEl.textContent = `解析成功！共 ${parsedRows.length} 筆有效資料（已自動試算有效天數與標章狀態），確認無誤後請按「確認送出匯入」。`;
         document.getElementById('submitBtn').disabled = parsedRows.length === 0;
 
-        const previewHeaders = [...CSV_HEADERS, '有效天數', '標章狀態'];
+        const previewHeaders = [...CSV_HEADERS.slice(0, 3), '行政區', ...CSV_HEADERS.slice(3), '有效天數', '標章狀態'];
         new Tabulator('#previewArea', {
           data: parsedRows,
           layout: 'fitDataStretch',
