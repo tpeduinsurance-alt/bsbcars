@@ -157,7 +157,7 @@
   function downloadTemplate() {
     const bom = '\uFEFF';
     const header = CSV_HEADERS.join(',') + '\n';
-    const sample = 'SN-2026-0001,北市教社字第115001號,補字第115001號,範例美語補習班,臺北市大安區信義路四段100號,2026-01-01,2026-12-31,和運租車,ABC-1234,2\n';
+    const sample = 'SN-2026-0001,文號(純數字),4碼證號,範例美語補習班,臺北市大安區信義路四段100號,2026-01-01,2026-12-31,和運租車,ABC-1234,2\n';
     const blob = new Blob([bom + header + sample], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
