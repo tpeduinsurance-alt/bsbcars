@@ -14,7 +14,7 @@
     .tabs { display: flex; gap: 8px; padding: 16px 24px 0; border-bottom: 1px solid #d1d5db; background: #fff; }
     .tab-btn { padding: 10px 20px; border: 1px solid transparent; border-bottom: none; background: #e5e7eb; cursor: pointer; border-radius: 6px 6px 0 0; font-size: 15px; font-weight: bold; }
     .tab-btn.active { background: #1e3a8a; color: #fff; }
-    .container { padding: 24px; max-width: 1500px; margin: auto; }
+    .container { padding: 24px; max-width: 1600px; margin: auto; }
     .card { background: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
     .hidden { display: none; }
     .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 16px; }
@@ -75,33 +75,37 @@
   // ★★★ 請將下方網址換成你的 Google Apps Script 網頁應用程式 (/exec) 網址 ★★★
   const API_URL = 'https://script.google.com/macros/s/AKfycbw2SnAklMoQ2PK7CTscuqGXncsEevqL9sXRphMEhtOfcK_psh0_tKKjPXSE7J4mPid0WQ/exec';
 
-  // CSV 需填寫的 9 個欄位（匯入時間、有效天數、標章狀態由系統自動計算）
+  // CSV 需填寫的 11 個欄位（匯入時間、有效天數、標章狀態由系統自動計算）
   const CSV_HEADERS = [
     '標章流水號',
+    '核准文號',
     '證號',
+    '行政區',
     '班名',
     '地址',
     '租賃開始日',
     '租賃結束日',
+    '租賃公司',
     '核准車號',
-    '最大出車量',
-    '標章核發年度'
+    '最大出車量'
   ];
 
-  // 總表完整顯示的 12 個欄位
+  // 總表完整顯示的 14 個欄位
   const ALL_HEADERS = [
     '匯入時間',
     '標章流水號',
+    '核准文號',
     '證號',
+    '行政區',
     '班名',
     '地址',
     '租賃開始日',
     '租賃結束日',
+    '租賃公司',
     '核准車號',
     '有效天數',
     '標章狀態',
-    '最大出車量',
-    '標章核發年度'
+    '最大出車量'
   ];
 
   let parsedRows = [];
@@ -149,7 +153,7 @@
   function downloadTemplate() {
     const bom = '\uFEFF';
     const header = CSV_HEADERS.join(',') + '\n';
-    const sample = 'SN-2026-0001,補字第115001號,範例美語補習班,新北市新莊區中正路100號,2026-01-01,2026-12-31,ABC-1234,2,115\n';
+    const sample = 'SN-2026-0001,北市教社字第115001號,補字第115001號,大安區,範例美語補習班,臺北市大安區信義路四段100號,2026-01-01,2026-12-31,和運租車,ABC-1234,2\n';
     const blob = new Blob([bom + header + sample], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
@@ -192,7 +196,7 @@
         statusEl.textContent = `解析成功！共 ${parsedRows.length} 筆有效資料（已自動試算有效天數與標章狀態），確認無誤後請按「確認送出匯入」。`;
         document.getElementById('submitBtn').disabled = parsedRows.length === 0;
 
-        const previewHeaders = [...CSV_HEADERS.slice(0, 7), '有效天數', '標章狀態', ...CSV_HEADERS.slice(7)];
+        const previewHeaders = [...CSV_HEADERS, '有效天數', '標章狀態'];
         new Tabulator('#previewArea', {
           data: parsedRows,
           layout: 'fitDataStretch',
