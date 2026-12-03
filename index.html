@@ -137,7 +137,7 @@
     const diffDays = Math.round((endDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
     return {
       days: diffDays,
-      status: diffDays <= 0 ? '失效' : '有效'
+      status: diffDays < 0 ? '失效' : '有效'
     };
   }
 
